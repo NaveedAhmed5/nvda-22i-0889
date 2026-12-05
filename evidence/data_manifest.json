@@ -21,7 +21,7 @@
     "cache_dir": "dvc-storage",
     "packaged_in_git": true
   },
-  "current_version": "v1",
+  "current_version": "v2",
   "versions": {
     "v1": {
       "git_tag": "data-v1",
@@ -34,6 +34,21 @@
       "sha256": "179ad05412fe50c1504887eb727fbe2b7efacc13dafc0e6c5cce051a3de6efd6",
       "validation": {
         "n_valid": 1009,
+        "n_invalid": 0,
+        "reason_counts": {}
+      }
+    },
+    "v2": {
+      "git_tag": "data-v2",
+      "description": "changed: all NVDA rows (+250 newer sessions)",
+      "excluded_last_rows": 0,
+      "rows": 1259,
+      "first_date": "2013-02-08",
+      "last_date": "2018-02-07",
+      "md5": "42b763422347afac23e5491c4f9b03a7",
+      "sha256": "7d6111d0d9ec78b6b310038e1a65dd78ac76769dde5d3c96e46cdef531e17d48",
+      "validation": {
+        "n_valid": 1259,
         "n_invalid": 0,
         "reason_counts": {}
       }
