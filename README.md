@@ -4,8 +4,8 @@ Self-operating ML service that estimates `P(close[t+1] > close[t])` for NVDA aft
 completed trading session, submits one prediction (or justified abstention) per
 instructor event, monitors drift and retrains/promotes models under a frozen policy.
 
-> Status: **phase 0 — plan + skeleton.** Only configuration, policy constants and
-> smoke tests exist. See [PLAN.md](PLAN.md) for phases and progress.
+> Status: **phase 1 — data layer.** Configuration, frozen policy, data ingestion /
+> validation / hashing / labels / history and DVC snapshots exist; no ML yet. See [PLAN.md](PLAN.md) for phases and progress.
 > Requirements: [docs/SPEC.md](docs/SPEC.md).
 
 ## Start
@@ -24,10 +24,44 @@ Replay mode: set `DATA_MODE=replay` plus the instructor-supplied `MARKET_API_URL
 make test    # pytest
 make train   # training entry point (phase 2; currently a stub that exits 2)
 make lint    # ruff
+make data-pull  # restore DVC data snapshots from the packaged cache
+make data       # rebuild snapshots from data/nvda.csv, dvc add + push
 ```
 
 No `make` on Windows? Run the same commands inside a container:
 `docker run --rm -v "$PWD:/repo" -w /repo python:3.11-slim sh -c "apt-get update && apt-get install -y make && pip install -r requirements.txt && make test"`.
+
+## Data and versioning (DVC)
+
+The raw development CSV (`data/nvda.csv`, multi-ticker, 29.6 MB) is **not** in Git.
+The training snapshots derived from it are versioned with DVC:
+
+| Version | File | Rows | Dates | Git tag |
+|---|---|---|---|---|
+| v1 (initial) | `data/snapshots/v1.csv` | 1,009 | 2013-02-08 → 2017-02-09 | `data-v1` |
+| v2 (changed) | `data/snapshots/v2.csv` | 1,259 | 2013-02-08 → 2018-02-07 | `data-v2` |
+
+v1 = NVDA rows excluding the last 250, v2 = all NVDA rows. Hashes, row counts and
+validation results are in [evidence/data_manifest.json](evidence/data_manifest.json).
+
+**Packaged cache:** the DVC remote `localstore` is the directory `dvc-storage/`, which
+**is committed to Git** (two small content-addressed files, ~100 KB). A fresh clone needs
+no credentials or network to get the data:
+
+```bash
+pip install dvc
+dvc pull            # or: make data-pull  -> restores data/snapshots/v1.csv, v2.csv
+dvc status -c       # "Cache and remote 'localstore' are in sync."
+```
+
+Rebuild from the raw CSV (deterministic: same bytes, same md5): `make data`
+(`python -m nvda.data.snapshots`, then `dvc add` + `dvc push`).
+
+Data layer ([src/nvda/data/](src/nvda/data/)): `loader` (CSV / API bars → DataFrame),
+`validation` (per-row rules, invalid rows excluded and reported, never repaired),
+`hashing` (spec-exact canonical `data_sha256`, file sha256), `labels` (next *valid* row,
+ties DOWN, last row unlabeled), `history` (authoritative snapshot merge, raw snapshot
+archive under `$EVIDENCE_PATH/snapshots/`).
 
 ## Configuration
 

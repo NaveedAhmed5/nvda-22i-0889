@@ -114,3 +114,9 @@ _(append dated entries here as the plan changes)_
 - Dev CSV found to be multi-ticker (505 tickers); phase 1 adds an NVDA filter (DECISIONS D-004).
 - `make` absent on the Windows host; `make test` verified in `python:3.11-slim` (D-007).
 - Pre-existing spec copy / instructor env file moved under `docs/` (D-005).
+
+### 2026-12-05 — phase 1 (data) complete
+- Data layer in `src/nvda/data/` (loader, validation, hashing, labels, history, snapshots).
+- DVC with a Git-committed local remote `dvc-storage/` (packaged cache); v1 = 1,009 rows,
+  v2 = 1,259 rows; `evidence/data_manifest.json`. Added `make data` / `make data-pull`.
+- Agent (phase 5) must abstain `INVALID_DATA` when `canonical_sha256` returns `None` (D-012).

@@ -2,3 +2,5 @@
 * text=auto eol=lf
 *.csv -text
 *.png binary
+# DVC cache objects are content-addressed (md5): Git must never rewrite their bytes.
+dvc-storage/** -text

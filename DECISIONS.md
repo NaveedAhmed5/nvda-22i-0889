@@ -125,3 +125,116 @@ at the bottom. Each entry: context → decision → why → alternatives.
 
 - Until phase 2, `make train` exits with code 2 and a "not implemented yet" message
   instead of a fake success, so CI or an evaluator cannot mistake it for a real run.
+
+---
+
+# Phase 1 — data layer
+
+## D-010 — Loader normalises types, never values (`data/loader.py`)
+
+- `date` stays the received string (object dtype; `None` if absent/non-string). Parsing
+  is validation's job, so a malformed date is reported, not silently coerced.
+- Prices and volume → `float64`; anything not representable (blank, text, `null`, JSON
+  `true`) → `NaN`, which validation rejects. No rounding, filling or clipping.
+- `volume` stays float in the loader: casting to int would truncate a malformed `12.5`
+  into a "valid" `12`. Validation casts *valid* rows to `int64`.
+- **API strictness:** bars must contain JSON numbers. Numeric *strings* and booleans
+  are contract violations → invalid. CSV text is parsed with `float()` because CSV has
+  no types.
+- **Debugging note:** pandas 3 infers its new string dtype for a column of strings and
+  turns `None` into `NaN`; the first test run failed on this
+  (`test_api_bars_strict_types`). Fixed by building every column explicitly with
+  `object`/`float64` dtype; the test now also asserts `date` dtype is `object`.
+
+## D-011 — Validation rules and exclusion policy (`data/validation.py`)
+
+- Rules exactly as SPEC §4, each with a reason code (table in the module docstring);
+  all reasons on a row are collected, not just the first.
+- **Duplicate dates → every copy excluded.** With two different rows for one session
+  there is no safe way to know which is correct; keeping either would be guessing
+  (fabrication by selection). This holds even if one copy is otherwise malformed.
+- **Out-of-order dates → longest strictly ascending subsequence kept.** Alternatives:
+  (a) flag every row whose date ≤ the previous row: one injected far-future date would
+  wipe out all later rows; (b) sort the input: hides the contract violation and may
+  move a corrupted date into the series. The longest-increasing-subsequence (O(n log n))
+  excludes the minimum number of rows and is deterministic.
+- **`as_of` check (optional):** rows dated after the snapshot's `as_of` are excluded as
+  `date_after_as_of`, a direct guard against future data leakage.
+- Zero volume is valid (SPEC). An integral float volume such as `2.5e8` is accepted (no
+  fractional part); `12.5` is not.
+- `first_date`/`last_date` in the report are over all *well-formed* dates (including
+  invalid rows) because history merging needs to know what range the snapshot covers.
+
+## D-012 — Canonical data hash exactly per SPEC (`data/hashing.py`)
+
+- `sorted(bars, key=lambda b: b["date"])` (stable) then the reference `json.dumps` call,
+  UTF-8, `hexdigest()` (lowercase). Computed over the **raw received bars**, not the
+  normalised DataFrame, so the instructor reproduces it from the archived snapshot.
+- Any failure (NaN/inf, `null` date not comparable with strings, missing `date` key,
+  non-object bars) → `None`. The spec allows `data_sha256: null` only for `INVALID_DATA`
+  abstentions; the agent (phase 5) must abstain with `INVALID_DATA` when it gets `None`.
+- Test oracle is independent of Python's `json`: the canonical string was written by
+  hand and hashed with `printf '%s' … | sha256sum`
+  (`3b72051e…613845` for the SPEC example bars).
+
+## D-013 — Labels from the next valid row (`data/labels.py`)
+
+- `label(t) = 1 iff close(next valid row) > close(t)`; ties → 0; last row `<NA>`.
+  Uses row adjacency after validation, never calendar arithmetic. If the row after
+  `t` was excluded as invalid, the next *valid* close is used (SPEC "Ground truth UP iff
+  next valid close > current valid close").
+- `label_date` records which row produced the outcome, so training and evaluation can
+  assert `label_date <= cutoff` (leakage test). `add_labels` refuses unvalidated or
+  unsorted input rather than silently producing wrong labels.
+
+## D-014 — Snapshot merge semantics (`data/history.py`)
+
+- The snapshot is authoritative for **all dates from its earliest well-formed date
+  onward** (`covered_from`). In that range, history = the snapshot's valid rows:
+  repairs overwrite old values; a date the snapshot omits *or now reports as malformed*
+  is removed. We do not fall back to an older value the authority no longer confirms.
+  Older history (`< covered_from`) is kept, which lets training use more than the
+  750-row API window.
+- `covered_from` includes malformed rows' dates, so a malformed first row is still
+  "covered" and cannot leave a stale old value in place.
+- A snapshot with no parseable dates changes nothing. The merge returns
+  added/replaced/removed/unchanged/kept_older for evidence `details`.
+- Known limitation: a well-formed but bogus *early* date at the start of a snapshot
+  would extend `covered_from` backwards and drop older history. The API is ascending and
+  ≤1500 rows, so we accept this rather than add heuristics.
+- History persisted as CSV via atomic `os.replace` (float repr round-trips exactly,
+  tested) and re-validated on load.
+
+## D-015 — Raw snapshot archive
+
+- `save_raw_snapshot` writes the **response body bytes** unchanged (no re-serialisation)
+  to `$EVIDENCE_PATH/snapshots/<event_id>.json`, or `<UTC timestamp>.json` when there is
+  no event (WAITING warm-up). Exclusive create + fsync; never overwrites: identical bytes
+  (a repeated poll) → same file, different bytes → `__2`, `__3`… so the original
+  malformed snapshot survives a later repair.
+- `event_id` comes from the server, so it is sanitised to `[A-Za-z0-9._-]` (path
+  traversal test with `../../etc/passwd`).
+
+## D-016 — DVC snapshots and packaged local remote
+
+- v1 = NVDA rows minus the last 250 (1,009 rows, →2017-02-09), v2 = all 1,259 NVDA rows
+  (→2018-02-07). "Last 250 rows" is taken over the **NVDA** series; taking it over the
+  multi-ticker file would only remove ZTS rows.
+- Snapshots copy the original CSV field text (six contract columns, `Name` dropped), so
+  values are byte-identical to the source. Generation is deterministic (re-running gives
+  the same md5, so `dvc status` stays clean), and the manifest has no timestamps.
+- Remote `localstore` = `./dvc-storage`, **committed to Git** as the packaged cache
+  (spec: "accessible DVC storage or packaged cache"): ~100 KB, no credentials, and works
+  in CI and the evaluator's clone. Verified: in a scratch copy without the raw CSV,
+  snapshots or `.dvc/cache`, `dvc pull` restored both files with the manifest sha256.
+- The raw 29.6 MB multi-ticker CSV is *not* DVC-tracked: it would put 29.6 MB into the
+  Git-committed remote, and the NVDA snapshots are the actual training inputs. Its sha256
+  is recorded in the manifest for lineage.
+- `.gitattributes`: `dvc-storage/** -text`, so Git never normalises line endings of
+  content-addressed cache objects (that would break their md5).
+- Two separate files, not one path changing over time: both versions stay available at
+  any commit, and the `data-v1`/`data-v2` tags mark the commits that introduced them.
+- DVC telemetry was disabled for our commands with `DVC_NO_ANALYTICS=1` (not written to
+  repo config).
+- `dvc init` auto-staged `.dvc/config`, `.dvc/.gitignore`, `.dvcignore`. They were
+  unstaged again because the project's Git rules leave staging to the developer.
