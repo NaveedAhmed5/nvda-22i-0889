@@ -24,23 +24,18 @@ POLICY_VERSION: Final[str] = "1.0.0"
 
 @dataclass(frozen=True)
 class DataDriftPolicy:
-    """Distribution drift of validated, past-only features (two-sample KS test)."""
+    """Distribution drift of validated bars: PSI per variable, recent vs training reference."""
 
-    statistic: str = "ks_2samp"
-    # Features compared between the reference and recent windows.
-    features: tuple[str, ...] = ("log_return_1d", "abs_log_return_1d", "log_volume_ratio_20d")
-    reference_window: int = 250  # ~1 trading year ending where the recent window starts
-    recent_window: int = 20  # ~1 trading month of most recent valid bars
+    statistic: str = "psi"
+    features: tuple[str, ...] = ("log_return", "abs_return", "log_volume")
+    reference_window: int = 250  # last ~1 trading year of the serving model's training data
+    recent_window: int = 30  # last 30 valid sessions
     min_reference_samples: int = 120
     min_recent_samples: int = 20
-    # Per-feature KS p-value threshold, Bonferroni-corrected over ``features``.
-    family_pvalue: float = 0.01
-    # Also require a material effect size so tiny-but-significant shifts don't fire.
-    min_ks_statistic: float = 0.30
-
-    @property
-    def per_feature_pvalue(self) -> float:
-        return self.family_pvalue / len(self.features)
+    bins: int = 5  # quantile bins of the reference; 5 because the recent window is small
+    # Flag if ANY variable exceeds this. 0.25 (textbook) fires ~33% on pure noise with
+    # n=30; 0.5 gives ~5% false alarms and ~85% detection of a 2x volatility shift.
+    psi_threshold: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -48,7 +43,7 @@ class PerformanceDriftPolicy:
     """Bias / performance drift on *matured* labels only (Brier vs causal base rate)."""
 
     window: int = 20  # most recent matured predictions considered
-    min_matured_samples: int = 10
+    min_matured_samples: int = 15
     # Alert when model Brier exceeds base-rate Brier on the same window by this margin.
     brier_margin_vs_baseline: float = 0.03
     # Base rate as in the disclosed scoring baseline: up to 60 labels, clipped.
@@ -74,9 +69,9 @@ class QualityGate:
     holdout_size: int = 60  # most recent labeled rows, never used to fit the evaluated model
     min_holdout_samples: int = 40
     # Brier(candidate) <= Brier(base-rate baseline) + tolerance
-    max_brier_delta_vs_baseline: float = 0.005
+    max_brier_delta_vs_baseline: float = 0.0
     # Brier(candidate) <= Brier(incumbent) + tolerance (same holdout)
-    max_brier_delta_vs_incumbent: float = 0.002
+    max_brier_delta_vs_incumbent: float = 0.005
     # Every holdout probability must be finite and inside [0, 1].
     require_finite_probabilities: bool = True
 
@@ -101,10 +96,7 @@ def policy_snapshot() -> dict[str, Any]:
     """All frozen criteria as a JSON-serializable dict, for evidence ``details``."""
     return {
         "policy_version": POLICY_VERSION,
-        "data_drift": {
-            **asdict(DATA_DRIFT),
-            "per_feature_pvalue": DATA_DRIFT.per_feature_pvalue,
-        },
+        "data_drift": asdict(DATA_DRIFT),
         "performance_drift": asdict(PERFORMANCE_DRIFT),
         "retrain": asdict(RETRAIN),
         "quality_gate": asdict(QUALITY_GATE),

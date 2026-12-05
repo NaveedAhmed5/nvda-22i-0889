@@ -131,3 +131,7 @@ _(append dated entries here as the plan changes)_
 ### 2026-12-05 — phase 2 (ML) complete, time-boxed
 - LogisticRegression only (HistGradientBoosting dropped), 3 walk-forward folds,
   baseline shrinkage. MLflow sqlite under ./mlruns. models/ registry with sha256 fallback.
+
+### 2026-12-05 — phase 3 (drift/lifecycle) complete, time-boxed
+- PSI data drift (threshold raised to 0.5 after measuring false alarms), matured-only
+  performance drift, cooldown, BLOCKED/pending retrain, quality gate, hot-reload promotion.

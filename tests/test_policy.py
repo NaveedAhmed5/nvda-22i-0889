@@ -51,8 +51,7 @@ def test_policy_values_are_internally_consistent():
     d = policy.DATA_DRIFT
     assert 0 < d.min_recent_samples <= d.recent_window < d.reference_window
     assert 0 < d.min_reference_samples <= d.reference_window
-    assert 0 < d.per_feature_pvalue < d.family_pvalue < 1
-    assert 0 < d.min_ks_statistic < 1
+    assert d.statistic == "psi" and d.bins >= 2 and d.psi_threshold > 0
 
     p = policy.PERFORMANCE_DRIFT
     assert 0 < p.min_matured_samples <= p.window

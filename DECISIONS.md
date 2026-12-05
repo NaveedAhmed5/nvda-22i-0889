@@ -366,3 +366,67 @@ at the bottom. Each entry: context → decision → why → alternatives.
   the joblib artifact and the manifest entry. Two real runs (data-v1 → nvda-v1, data-v2 →
   nvda-v2) are exported to `evidence/mlflow_runs.json` (`python -m nvda.ml.mlflow_export`).
 - Training auto-promotes for now; the quality gate (promote/reject) is the lifecycle phase.
+
+---
+
+# Phase 3 — drift and model lifecycle (time-boxed)
+
+## D-026 — Data drift: PSI, 5 quantile bins, threshold 0.5 (supersedes KS in D-003)
+
+- PSI of log-return, abs log-return and log(1+volume) over the **last 30 valid sessions**
+  vs the serving model's training reference window (last 250 bars up to its
+  `trained_through`). Flag if **any** PSI > threshold. Fewer than 20 recent or 120
+  reference samples → `insufficient` (no verdict). Bins are reference quantiles; empty
+  bins are floored at 1e-4.
+- **Threshold changed from the suggested 0.25 to 0.5, based on measurement:** with n=30 the
+  sampling error alone is large. Simulated i.i.d. data (1,000 draws, 2 variables):
+  threshold 0.25 → **33% false alarms** on unchanged data; 0.5 → **4.9%**, while still
+  detecting a 2× volatility shift 85% of the time in a single window (and more as the shift
+  persists over events). 10 bins was worse (on real NVDA windows 99% flagged at 0.25).
+- On real NVDA history (rolling 30 vs prior 250), 41% of windows still flag at 0.5, almost
+  all from **log-volume level**, which genuinely trends over 2013–2018. This is real
+  distribution change; the cooldown bounds the retrain rate and the gate protects serving.
+- Reference: new artifacts store `reference_drift`; older ones (nvda-v1/v2) are rebuilt
+  from the history up to their `trained_through`.
+
+## D-027 — Performance drift, invalid rows, actionable alerts
+
+- Performance: last 20 **matured** predictions (label known); flag if
+  `Brier(model) − Brier(baseline on the same events) > 0.03`; fewer than 15 → insufficient.
+  Unmatured records are ignored.
+- Invalid rows are excluded by validation *before* any drift statistic, so malformed data
+  is a data-quality failure, not drift (tested with null close, negative volume and a
+  duplicate date inside the recent window).
+- Actionable = detected AND (newly detected OR ≥ 5 events since the last trigger). State
+  (event count, previous flag, last trigger, pending retrain) is persisted atomically in
+  JSON, so it survives restarts.
+- DRIFT_CHECK outcome: DETECTED / OK / INSUFFICIENT (only when *both* checks lack data).
+  Bug found while checking real data: the first version reported INSUFFICIENT whenever
+  performance lacked matured labels, even though data drift ran fine. Fixed and tested.
+
+## D-028 — Retraining, quality gate, promotion
+
+- **BLOCKED:** fewer than `min_train_samples + holdout` = 250 + 60 matured labeled rows →
+  TRAIN/BLOCKED, the trigger is kept as `pending_retrain`, and every later event retries
+  automatically until it succeeds (tested across a Lifecycle restart).
+- **Candidate:** fit on matured rows up to `as_of`, **excluding the most recent K=60
+  labeled sessions**, which form the gate holdout. The gated artifact is exactly the one
+  deployed (no unvalidated refit after the gate); its `trained_through` = max label date of
+  its fit rows, so it is ≤ as_of.
+- **Gate (`policy.QUALITY_GATE`):** all holdout probabilities finite and in [0,1];
+  required metrics present with ≥40 holdout rows; Brier(candidate) ≤ Brier(baseline);
+  Brier(candidate) ≤ Brier(incumbent) + 0.005 (skipped only if there is no incumbent).
+  Tolerances changed from D-003 (0.005 / 0.002) to the developer's 0 / 0.005.
+- Known bias: in development the incumbent may have been trained on the holdout rows,
+  which favours the incumbent. This is conservative (a candidate is rejected more easily,
+  never promoted more easily); in replay the holdout is newer than the incumbent's data.
+- **PASS:** new immutable version + manifest entry, `current.json` replaced atomically
+  (`os.replace`), `ServingModel.reload()` swaps the live model under a lock; the PROMOTE
+  record proves `serving_version == new_version` and includes old/new sha256.
+  **FAIL:** REJECT; the candidate artifact is saved to `models/candidates/` (sha256 in the
+  record) but never enters the manifest, so registry fallback can never load it.
+  **Exception:** TRAIN/FAILED with error text; the incumbent keeps serving. Not left pending
+  (a deterministic bug would otherwise loop every event); the next actionable alert retries.
+- Every record uses the agent action enum and carries trigger, statistic, threshold,
+  window, data version, label cutoff, candidate/incumbent/baseline metrics, gate criteria,
+  decision, old/new version and sha256, ready for agent_events.jsonl and /v1/agent-events.

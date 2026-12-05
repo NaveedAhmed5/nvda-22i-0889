@@ -49,6 +49,7 @@ class NvdaModel:
     features: tuple[str, ...] = FEATURES
     info: dict[str, Any] = field(default_factory=dict)
     reference_features: pd.DataFrame | None = None  # training window for drift checks
+    reference_drift: pd.DataFrame | None = None  # drift_features of the training window
 
     def predict_proba(self, X: pd.DataFrame, p_base: np.ndarray | float) -> np.ndarray:
         p_model = self.pipeline.predict_proba(X[list(self.features)].to_numpy())[:, 1]

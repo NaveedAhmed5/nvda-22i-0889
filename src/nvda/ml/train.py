@@ -33,6 +33,7 @@ from nvda.data.validation import validate_bars
 from nvda.ml import evaluate as E
 from nvda.ml import model as M
 from nvda.ml.baseline import causal_baseline
+from nvda.ml.drift import drift_features
 from nvda.ml.features import FEATURES, build_features
 from nvda.ml.registry import Registry
 from nvda.policy import DATA_DRIFT, RETRAIN
@@ -61,6 +62,12 @@ def prepare(valid: pd.DataFrame, as_of: str) -> tuple[pd.DataFrame, str]:
     if trained_through > as_of:
         raise AssertionError(f"trained_through {trained_through} > as_of {as_of}")
     return table, trained_through
+
+
+def reference_window(valid: pd.DataFrame, trained_through: str) -> pd.DataFrame:
+    """Drift reference = drift variables of the last bars used in training."""
+    upto = valid[valid["date"] <= trained_through]
+    return drift_features(upto).tail(DATA_DRIFT.reference_window).reset_index(drop=True)
 
 
 def _md5(path: Path) -> str:
@@ -99,6 +106,7 @@ def train(
     cv = E.select([E.walk_forward(X, y, pb)])
     model = M.fit(X, y, pb)
     model.reference_features = build_features(valid).tail(DATA_DRIFT.reference_window)
+    model.reference_drift = reference_window(valid, trained_through)
     p_train = model.predict_proba(X, pb)
     if not np.all(np.isfinite(p_train)) or p_train.min() < 0 or p_train.max() > 1:
         raise AssertionError("non-finite or out-of-range probabilities")
