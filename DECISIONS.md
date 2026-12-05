@@ -430,3 +430,43 @@ at the bottom. Each entry: context → decision → why → alternatives.
 - Every record uses the agent action enum and carries trigger, statistic, threshold,
   window, data version, label cutoff, candidate/incumbent/baseline metrics, gate criteria,
   decision, old/new version and sha256, ready for agent_events.jsonl and /v1/agent-events.
+
+---
+
+# Phase 4 — mock instructor API and HTTP client (time-boxed)
+
+## D-029 — Mock server (`src/nvda/mock/server.py`, dev only)
+
+- FastAPI app implementing the contract: `GET /v1/session`, `GET /v1/bars?limit=` (1–1500,
+  else 422), `POST /v1/predictions` (201 new, 200 identical retry with the original
+  receipt, also after CLOSED; 409 conflicting or event not open; 422 schema/consistency;
+  403 roll/session mismatch), `POST /v1/agent-events` (same idempotency keyed on
+  `evidence_id`; 413 over 64 KiB; 422 schema), bearer check (401) on every route, error
+  body `{error_code, message}`.
+- Replays the last `N+1` rows of a CSV: WAITING (warm-up bars, null event_id/as_of) →
+  OPEN evt-0001 … → CLOSED → … → FINISHED (null event_id, next_session, deadline_utc;
+  final bar visible; `evidence_deadline_utc` set). `next_session` is the next row's date,
+  never date + 1. Deadline and auto-advance interval are configurable; `advance_seconds=0`
+  means manual stepping via the dev-only `POST /mock/advance` (used by tests).
+- Scenarios, per the time box only: malformed snapshot at event k (null close on the
+  newly released bar, negative volume, high<low, duplicate date) repaired at k+1;
+  volatility shift (returns ×3) from event k; one 503 with `Retry-After: 1` on the first
+  bars call of event k. 429 and event-change scenarios were skipped as instructed; 429
+  handling is covered in the client tests with respx instead.
+- Never used in replay: the app only runs from `python -m nvda.mock.server` / tests.
+
+## D-030 — HTTP client (`src/nvda/agent/client.py`)
+
+- Base URL + `/v1`, `Authorization: Bearer` on every request, `Content-Type:
+  application/json` on POST. The same `httpx.Client` interface works against a
+  `TestClient`, so tests use the real mock app without a network port.
+- **Retry policy:** network errors, 503, 429 (and 502/504) are retried with
+  `Retry-After` when given, else exponential backoff 0.5→5 s, at most 5 attempts, and
+  never past `deadline − 3 s` (`policy.SERVING.submit_deadline_margin_seconds`), raising
+  `TransientError`. 401/403 → `ConfigurationError`, 422/413 → `ContractError`, 409 →
+  `ConflictError`, none retried. Retries resend the **identical** payload object.
+- `on_attempt` hook reports every attempt (attempt_no, http_status or None, body, error)
+  so the agent can write one predictions.jsonl / agent_receipts.jsonl line per attempt.
+- Token hygiene: header built per request, never logged (logs show method, path, attempt,
+  status), excluded from `repr` and exception messages; tests assert it never appears in
+  captured logs at DEBUG, including httpx's own logging.

@@ -135,3 +135,7 @@ _(append dated entries here as the plan changes)_
 ### 2026-12-05 — phase 3 (drift/lifecycle) complete, time-boxed
 - PSI data drift (threshold raised to 0.5 after measuring false alarms), matured-only
   performance drift, cooldown, BLOCKED/pending retrain, quality gate, hot-reload promotion.
+
+### 2026-12-05 — phase 4 (mock + client) complete, time-boxed
+- Mock with malformed/repair, vol shift, one 503; client with deadline-bounded retries and
+  typed errors. 429/event-change mock scenarios skipped (client 429 handling tested via respx).
