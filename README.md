@@ -96,6 +96,34 @@ Drift thresholds, windows, minimum samples, cooldown and the quality gate are **
 configurable at runtime: they are frozen constants in
 [src/nvda/policy.py](src/nvda/policy.py), justified in [DECISIONS.md](DECISIONS.md).
 
+## API (port 8000) and agent status
+
+Run: `PYTHONPATH=src python -m nvda.api.app`. With `DATA_MODE=replay` the app lifespan
+starts the agent thread automatically; offline mode never starts it.
+
+| Endpoint | Response |
+|---|---|
+| `GET /health` | 200 `{status:"ok", roll_no}` |
+| `GET /ready` | 200 if a model is loaded and the evidence dir is writable, else 503; `{ready, model_version}` |
+| `GET /prediction/latest` | last attempted envelope; 404 before the first attempt |
+| `GET /metrics` | Prometheus text |
+| `GET /agent/status` | `{roll_no, last_event_id, state, last_action, model_version, drift_detected, last_receipt_id}` |
+
+`state` values: `IDLE` (offline, agent not running), `STARTING` (replay, before the first
+poll), `WAITING` (session not open; warm-up bars fetched), `PROCESSING` (deciding/submitted
+the current OPEN event), `OPEN_DONE` (repeat poll of an event already decided), `CLOSED`,
+`FINISHED` (final label settle, evidence drain), `STOPPED` (loop ended).
+
+`last_action` values (the last evidence record): `FETCH`, `VALIDATE`, `DRIFT_CHECK`,
+`PREDICT`, `ABSTAIN`, `SUBMIT`, `RETRAIN_REQUESTED`, `TRAIN`, `QUALITY_CHECK`, `PROMOTE`,
+`REJECT`, `ERROR`; `null` before the first record.
+
+Metrics: `nvda_predictions_total{status}` (accepted receipts only),
+`nvda_data_validation_failures_total`, `nvda_drift_detected`,
+`nvda_model_retrains_total{outcome}`, `nvda_prediction_latency_seconds`,
+`nvda_submission_failures_total`, plus `nvda_drift_statistic{feature}`,
+`nvda_model_info{version}`, `nvda_last_event_timestamp`, `nvda_evidence_pending`.
+
 ## Architecture
 
 See [PLAN.md §2](PLAN.md#2-architecture). One app container (FastAPI + background agent

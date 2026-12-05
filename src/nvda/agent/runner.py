@@ -200,6 +200,8 @@ class Agent:
         self.last_event_id = eid
         stored = self.store.get_event(sid, eid)
         if stored is not None:
+            if self.latest_payload is None:  # restart: expose the stored envelope again
+                self.latest_payload = stored["payload"]
             if stored["status"] == "pending":  # restart / transient give-up: same payload
                 self._submit(stored["payload"], sess, resend=True)
             self.state = "OPEN_DONE"

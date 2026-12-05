@@ -92,6 +92,9 @@ class Evidence:
         self._wake = threading.Event()
         self._flush_lock = threading.Lock()
         self.last_action: str | None = None
+        # Observers called as fn(action, outcome, model_version, details) after each
+        # record (the API's Prometheus metrics subscribe here; agent code stays unaware).
+        self.listeners: list = []
 
     # --- record -----------------------------------------------------------------
     def record(self, action: str, outcome: str, model_version: str | None,
@@ -120,6 +123,11 @@ class Evidence:
                                 "evidence_id": evidence_id})
         self.last_action = action
         log.info("%s %s %s", event_id, action, outcome)
+        for fn in self.listeners:
+            try:
+                fn(action, outcome, model_version, details)
+            except Exception:  # noqa: BLE001 - metrics must never break the agent
+                log.exception("evidence listener failed")
         return evidence_id
 
     # --- delivery ---------------------------------------------------------------

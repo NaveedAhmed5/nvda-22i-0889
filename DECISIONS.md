@@ -536,3 +536,28 @@ at the bottom. Each entry: context → decision → why → alternatives.
   match the required `nvda-<ROLL_NO>` name (SPEC "Submission"). `origin` and
   `submission.json` `repo_url` now point to `https://github.com/NaveedAhmed5/nvda-22i-0889`.
   The old URL in D-017 is kept as history.
+
+## D-034 — API and Prometheus metrics (`src/nvda/api/`)
+
+- **Metrics come from the evidence records.** `Evidence.record` gets a `listeners` hook;
+  `Metrics.on_record` maps (action, outcome) to counters. Each agent step is counted once,
+  where it is recorded, and the agent code needs no Prometheus calls. A failing listener
+  is logged and swallowed so metrics can never break a decision.
+- **`nvda_predictions_total` counts accepted records only** (SUBMIT `ACCEPTED`, labelled by
+  the envelope status), as the SPEC requires. A SUBMIT that is not accepted (REJECTED or
+  RETRY_LATER) adds 1 to `nvda_submission_failures_total`. This counts failed submit
+  outcomes, not every HTTP retry inside the client.
+- **Latency** = `processing_seconds` from fetch to submit for a new event. Polling
+  intervals and identical resends after a restart are not counted.
+- **Retrain outcomes**: PROMOTE -> promoted, REJECT -> rejected, TRAIN FAILED or
+  ERROR RETRAIN_CRASHED -> failed. A TRAIN BLOCKED (too few labels) is not an attempt.
+- **All label combinations are created at startup**, so every series exists at 0 before
+  the first event. `nvda_model_info` and `nvda_evidence_pending` are set when /metrics is
+  scraped, from the live serving model and the outbox.
+- **/ready** = a model is loaded and the evidence directory is writable. The lifespan
+  loads the model in both modes, so offline mode is ready too. **/prediction/latest**
+  returns the stored envelope, which never contains the token; after a restart it shows
+  the stored envelope for the current event again.
+- Each app has its own `CollectorRegistry`, so tests can build several apps without
+  duplicate-metric errors.
+
