@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+!.env.example
+.claude
+.venv
+venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+mlruns
+mlartifacts
+state
+data/nvda.csv
+*.db

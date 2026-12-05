@@ -183,9 +183,11 @@ def _resolve_data(args: argparse.Namespace) -> tuple[pd.DataFrame, Path | None]:
     from nvda.config import load_settings
 
     settings = load_settings()
-    hist = Path(settings.state_path) / "history.csv"
-    if settings.is_replay and hist.is_file():
-        return load_history(hist), hist
+    # the replay agent keeps its validated history under EVIDENCE_PATH (older: STATE_PATH)
+    for hist in (Path(settings.evidence_path) / "history.csv",
+                 Path(settings.state_path) / "history.csv"):
+        if settings.is_replay and hist.is_file():
+            return load_history(hist), hist
     path = DEFAULT_TRAIN_CSV if DEFAULT_TRAIN_CSV.is_file() else Path(settings.dataset_path)
     return load_csv(path), path
 
@@ -195,7 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data", help="bars CSV (default: replay history, data/train.csv, "
                                    "then DATASET_PATH)")
     ap.add_argument("--as-of", help="latest visible date (default: last valid row)")
-    ap.add_argument("--models-dir", default=os.environ.get("MODELS_PATH", "models"))
+    ap.add_argument("--models-dir", default=os.environ.get(
+        "MODELS_DIR", os.environ.get("MODELS_PATH", "models")))
     ap.add_argument("--no-mlflow", action="store_true")
     ap.add_argument("--no-promote", action="store_true")
     args = ap.parse_args(argv)

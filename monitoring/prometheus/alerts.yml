@@ -1,0 +1,24 @@
+groups:
+  - name: nvda
+    rules:
+      - alert: NVDADriftDetected
+        expr: nvda_drift_detected == 1
+        labels: {severity: warning}
+        annotations:
+          summary: "NVDA drift detected (PSI or performance drift); retraining is triggered automatically"
+      - alert: NVDAValidationFailures
+        expr: increase(nvda_data_validation_failures_total[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "NVDA bar validation failed in the last 5 minutes (malformed market data)"
+      - alert: NVDASubmissionFailures
+        expr: increase(nvda_submission_failures_total[5m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "NVDA prediction submission was not accepted in the last 5 minutes"
+      - alert: AppDown
+        expr: up{job="nvda-app"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "NVDA app /metrics unreachable for 1 minute"

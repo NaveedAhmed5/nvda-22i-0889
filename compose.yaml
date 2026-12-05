@@ -1,0 +1,122 @@
+# Instructor run:  docker compose up --build -d        (reads .env; the mock is NOT started)
+# Dev demo:        docker compose --profile dev up --build -d  (DATA_MODE=replay,
+#                  MARKET_API_URL=http://mock:9000 in the env file)
+# `docker compose down` keeps the named volumes (only `down -v` would delete them).
+
+x-app-image: &app-image
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: nvda-app:local
+
+services:
+  app:
+    <<: *app-image
+    env_file: ${APP_ENV_FILE:-.env}
+    environment:
+      MODELS_DIR: /models
+      MODELS_PATH: /models
+      STATE_PATH: /state
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports:
+      - "8000:8000"
+    volumes:
+      - evidence:/evidence
+      - models:/models
+      - state:/state
+      - ${DATASET_HOST_PATH:-./data/nvda.csv}:/data/nvda.csv:ro
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+    restart: unless-stopped
+
+  mlflow:
+    <<: *app-image
+    entrypoint: []
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts --serve-artifacts
+      --allowed-hosts mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus:/prometheus
+    depends_on: [app, alertmanager]
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    # The webhook is written to a tmp file at start (never in Git, never in the config).
+    entrypoint: ["/bin/sh", "/etc/alertmanager/entrypoint.sh"]
+    environment:
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+      - alertmanager:/alertmanager
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+  mock:  # DEV ONLY: contract-faithful fake instructor API
+    <<: *app-image
+    profiles: ["dev"]
+    entrypoint: []
+    command: ["python", "-m", "nvda.mock.server"]
+    environment:
+      MOCK_CSV_PATH: /data/nvda.csv
+      MOCK_TOKEN: ${MARKET_API_TOKEN:-dev-token}
+      MOCK_SESSION_ID: ${SESSION_ID:-dev-session}
+      MOCK_ROLL_NO: ${ROLL_NO:-22I-0123}
+      MOCK_ADVANCE_SECONDS: ${MOCK_ADVANCE_SECONDS:-15}
+      MOCK_PORT: "9000"
+    volumes:
+      - ${DATASET_HOST_PATH:-./data/nvda.csv}:/data/nvda.csv:ro
+    ports:
+      - "9000:9000"
+
+volumes:
+  evidence:
+  models:
+  state:
+  mlflow:
+  prometheus:
+  alertmanager:
+  grafana:

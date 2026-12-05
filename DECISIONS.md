@@ -561,3 +561,29 @@ at the bottom. Each entry: context → decision → why → alternatives.
 - Each app has its own `CollectorRegistry`, so tests can build several apps without
   duplicate-metric errors.
 
+
+## D-035 — Compose stack and monitoring (phase 7)
+
+- One image (`docker/Dockerfile`, python:3.11-slim, non-root uid 10001, `make` installed) is
+  used by app, mlflow and the dev-only mock, so the client and server MLflow versions match.
+- Named volumes: evidence, models, state, mlflow, prometheus, alertmanager, grafana.
+  `docker compose down` keeps them. The image seeds the empty `models` volume.
+- `mock` uses profile `dev` only, so the instructor's plain `up` never starts it.
+- The Slack webhook is never in Git. Alertmanager's entrypoint writes `$SLACK_WEBHOOK_URL`
+  to `/tmp/slack_webhook_url`, which `api_url_file` reads.
+- Alerts: NVDADriftDetected, NVDAValidationFailures (increase over 5m > 0),
+  NVDASubmissionFailures, AppDown (`up == 0` for 1m).
+- Grafana: 7 panels. The prompt asked for 6 but also listed "current model version",
+  so that one is a 7th, small stat panel.
+- Fixes: `make train` now reads `MODELS_DIR`, the variable the runner reads, with
+  `MODELS_PATH` as a fallback; in replay it uses the agent's history under `EVIDENCE_PATH`.
+
+## D-036 — Railway (single service, one volume)
+
+- `$PORT`: CMD `serve` → entrypoint execs uvicorn on `${PORT:-8000}`; compose unchanged.
+- One volume at `/evidence`: `state.db` already lives there; set `MODELS_DIR=/evidence/models`,
+  `STATE_PATH=/evidence/state`. Defaults (`/models`, `/state`) unchanged.
+- `data/train.csv` is restored at build time from the committed DVC cache (`dvc-storage/`)
+  and md5-verified, so Railway's Git-only build context has it and no `dvc pull` runs.
+- First boot with no model trains from `DATASET_PATH` or else the baked-in snapshot.
+- Only one replay instance at a time (duplicate agents would race on the same events).

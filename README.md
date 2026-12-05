@@ -4,30 +4,81 @@ Self-operating ML service that estimates `P(close[t+1] > close[t])` for NVDA aft
 completed trading session, submits one prediction (or justified abstention) per
 instructor event, monitors drift and retrains/promotes models under a frozen policy.
 
-> Status: **phase 1 — data layer.** Configuration, frozen policy, data ingestion /
-> validation / hashing / labels / history and DVC snapshots exist; no ML yet. See [PLAN.md](PLAN.md) for phases and progress.
+> Status: **phase 7 — Compose + monitoring.** Data, ML, lifecycle, agent, API/metrics,
+> Docker Compose stack and Prometheus/Alertmanager/Grafana exist. See [PLAN.md](PLAN.md).
 > Requirements: [docs/SPEC.md](docs/SPEC.md).
 
 ## Start
 
+The development CSV is mounted from `./data/nvda.csv` (override with
+`DATASET_HOST_PATH=/abs/path.csv`). If the `models` volume holds no model, the app
+trains one from `DATASET_PATH` on start; the image also seeds the volume with `models/`.
+
+**Real replay (instructor):** put the instructor `.env` (`ROLL_NO`, `DATA_MODE=replay`,
+`MARKET_API_URL`, `MARKET_API_TOKEN`, `SESSION_ID`, optional `SLACK_WEBHOOK_URL`) in the
+repo root, then
+
 ```bash
-cp .env.example .env          # edit ROLL_NO; keep DATA_MODE=offline for development
-docker compose up --build -d  # (compose.yaml arrives in phase 7)
+docker compose up --build -d     # app, mlflow, prometheus, alertmanager, grafana
+docker compose ps                # app becomes healthy; the agent starts by itself
+docker compose down              # keeps the named volumes (evidence, models, state, ...)
 ```
 
-Replay mode: set `DATA_MODE=replay` plus the instructor-supplied `MARKET_API_URL`,
-`MARKET_API_TOKEN`, `SESSION_ID`. Same command; configuration-only switch.
+**Offline development:** `cp .env.example .env` (keeps `DATA_MODE=offline`), same command.
+The agent stays IDLE and never contacts the central API.
+
+**Dev demo against the mock** (compose profile `dev`; the plain command above never starts
+it). Use an env file with:
+
+```
+ROLL_NO=22I-0889
+DATA_MODE=replay
+MARKET_API_URL=http://mock:9000
+MARKET_API_TOKEN=dev-token
+SESSION_ID=dev-session
+DATASET_PATH=/data/nvda.csv
+EVIDENCE_PATH=/evidence
+```
+
+```bash
+docker compose --profile dev up --build -d
+# or keep the real .env untouched:
+APP_ENV_FILE=/path/dev.env docker compose --env-file /path/dev.env --profile dev up --build -d
+```
+
+The mock advances phases every `MOCK_ADVANCE_SECONDS` (default 15 s). It replays the
+last rows of the dev CSV, which lie inside the training window of the default model
+`nvda-v2`, so the leakage guard makes the demo abstain (`MODEL_UNAVAILABLE`); the real
+replay uses later dates.
+
+| Service | URL |
+|---|---|
+| App API / metrics | http://localhost:8000 (`/health` `/ready` `/prediction/latest` `/metrics` `/agent/status`) |
+| MLflow | http://localhost:5000 |
+| Prometheus | http://localhost:9090 (alert rules: `monitoring/prometheus/alerts.yml`) |
+| Alertmanager | http://localhost:9093 (Slack receiver; webhook from `SLACK_WEBHOOK_URL`, never in Git) |
+| Grafana | http://localhost:3000 (dashboard "NVDA operations"; anonymous view, admin/admin) |
+| Mock (dev only) | http://localhost:9000 |
+
+## Railway
+
+The app service can also run on Railway (single Dockerfile service; `railway.toml`). Mount
+the Railway volume at **`/evidence`** and set `MODELS_DIR=/evidence/models`,
+`STATE_PATH=/evidence/state`, so all persistent state lives on that one volume. The container
+listens on `${PORT:-8000}`. Tokens go only in Railway variables, and only one replay
+instance may run at a time. Steps and variables: [docs/RAILWAY.md](docs/RAILWAY.md).
 
 ## Test / train / lint
 
 ```bash
 make test    # pytest
-make train   # training entry point (phase 2; currently a stub that exits 2)
+make train   # train + register a model (replay: the agent's visible history)
 make lint    # ruff
 make data-pull  # dvc checkout data/train.csv from the packaged cache
 make data VERSION=v2  # rebuild data/train.csv from data/nvda.csv, dvc add + push
 ```
 
+Inside the running stack: `docker compose exec app make test` / `make train`.
 No `make` on Windows? Run the same commands inside a container:
 `docker run --rm -v "$PWD:/repo" -w /repo python:3.11-slim sh -c "apt-get update && apt-get install -y make && pip install -r requirements.txt && make test"`.
 

@@ -1,0 +1,9 @@
+# Railway: single app service built from the Dockerfile. No secrets here:
+# set variables (tokens included) only in the Railway dashboard. See docs/RAILWAY.md.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "docker/Dockerfile"
+
+[deploy]
+healthcheckPath = "/health"
+restartPolicyType = "ON_FAILURE"
