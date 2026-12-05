@@ -109,3 +109,8 @@ Kubernetes bonus only if all mandatory phases are green.
 ## Plan evolution
 
 _(append dated entries here as the plan changes)_
+
+### 2026-12-05 — phase 0 complete
+- Dev CSV found to be multi-ticker (505 tickers); phase 1 adds an NVDA filter (DECISIONS D-004).
+- `make` absent on the Windows host; `make test` verified in `python:3.11-slim` (D-007).
+- Pre-existing spec copy / instructor env file moved under `docs/` (D-005).

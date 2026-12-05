@@ -1,0 +1,22 @@
+# Secrets: the real .env is instructor-supplied / private
+.env
+.env.*
+!.env.example
+
+# Runtime state (lives on Docker volumes)
+state/
+mlruns/
+mlartifacts/
+*.db
+
+# Raw development dataset: versioned with DVC (phase 1), never committed to Git
+/data/nvda.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/

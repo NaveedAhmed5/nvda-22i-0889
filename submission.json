@@ -1,0 +1,13 @@
+{
+  "roll_no": "REPLACE_WITH_ROLL_NO",
+  "repo_url": "https://github.com/REPLACE_WITH_GITHUB_USER/nvda-REPLACE_WITH_ROLL_NO",
+  "plan_path": "PLAN.md",
+  "compose_path": "compose.yaml",
+  "test_command": "make test",
+  "train_command": "make train",
+  "evidence_path": "evidence/",
+  "prompt_log_path": "prompts.jsonl",
+  "model_manifest_path": "evidence/model_manifest.json",
+  "ci_workflow_path": ".github/workflows/ci.yml",
+  "challenge_path": "challenge.md"
+}
