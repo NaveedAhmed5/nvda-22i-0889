@@ -85,6 +85,7 @@ class Lifecycle:
         self.registry, self.serving, self.fit_fn = registry, serving, fit_fn
         self.state_path = Path(state_path)
         self.use_mlflow, self.mlflow_uri = use_mlflow, mlflow_uri
+        self._save_lock = threading.Lock()  # agent polls while a retrain thread runs
         self.state = self._load_state()
 
     # --- persisted state -------------------------------------------------------------
@@ -95,10 +96,11 @@ class Lifecycle:
                 "pending_retrain": None, "candidates": 0}
 
     def _save_state(self) -> None:
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.state_path.with_name(self.state_path.name + ".tmp")
-        tmp.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
-        os.replace(tmp, self.state_path)
+        with self._save_lock:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.state_path.with_name(self.state_path.name + ".tmp")
+            tmp.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
+            os.replace(tmp, self.state_path)
 
     # --- drift -----------------------------------------------------------------------
     def check_drift(self, valid: pd.DataFrame, matured: Sequence[dict[str, Any]],

@@ -470,3 +470,62 @@ at the bottom. Each entry: context → decision → why → alternatives.
 - Token hygiene: header built per request, never logged (logs show method, path, attempt,
   status), excluded from `repr` and exception messages; tests assert it never appears in
   captured logs at DEBUG, including httpx's own logging.
+
+## D-031 — Agent state machine (`src/nvda/agent/runner.py`)
+
+- **One decision per event, persisted first.** For a new OPEN event the envelope is
+  written to `state.db` (`events`, status `pending`) *before* the first POST; the receipt
+  is attached on 201/200 (`accepted`). Any later poll of that event (repeated poll, CLOSED,
+  restart) looks the row up and never decides again: `accepted` → nothing; `pending` →
+  resend the **same stored payload** (identical retry; also recovers a receipt after
+  CLOSED). 409/422 → `failed` (no blind retry); 401/403 and transient give-up stay
+  `pending` and are retried with the same payload on the next poll.
+- **Identity check:** bars `session_id/event_id/as_of` must equal the session response
+  and the configured `SESSION_ID`; otherwise the response is discarded
+  (`FETCH MISMATCH_DISCARDED`) and the session is re-polled. Nothing is stored for the
+  event, so the next poll processes it cleanly.
+- **Abstention only for** `INVALID_DATA` (as_of row invalid/missing after validation, or
+  `data_sha256` not computable), `INSUFFICIENT_DATA` (< 60 valid bars or no feature row
+  for as_of), `MODEL_UNAVAILABLE` (no loadable model, prediction error/non-finite, or the
+  model's `trained_through` > as_of — a leakage guard). `DRIFT_UNSAFE` is **never** used:
+  the model is shrunk toward the base rate (D-022), so predicting under drift costs less
+  Brier than an abstention (scored as loss 1); drift instead triggers retraining.
+- **Retraining in a background thread** (`_start_retrain`): DRIFT_CHECK runs inline (cheap);
+  an actionable alert or a pending BLOCKED attempt starts `Lifecycle.request_retrain` in a
+  daemon thread, so polling and predictions continue. One retrain at a time; a new trigger
+  while one runs is recorded `RETRAIN_REQUESTED DEFERRED_RUNNING` and kept as
+  `pending_retrain`, so it resumes automatically. Promotion hot-reloads `ServingModel`.
+  `Lifecycle._save_state` now takes a lock (two threads write the state file).
+- **Labels** are settled from the merged validated history (`add_labels`: next *valid*
+  close), only for PREDICTED events; matured outcomes feed performance drift.
+- **FINISHED:** fetch the final bars, settle the last label, stop prediction polling, keep
+  flushing evidence until the outbox is empty (and no retrain is running) or
+  `evidence_deadline_utc` passes; then `STOPPED`.
+- **Offline:** no `MarketClient` is constructed (`client is None`); state `IDLE`; test
+  asserts zero HTTP calls via respx.
+- State files live under `EVIDENCE_PATH`: `state.db`, `history.csv`,
+  `lifecycle_state.json`, `snapshots/`. Models come from `MODELS_DIR` (default `models`).
+
+## D-032 — Durable store and evidence outbox (`store.py`, `evidence.py`)
+
+- SQLite (WAL, `synchronous=FULL`, one lock-guarded connection shared across threads)
+  instead of JSON files: atomic `INSERT OR IGNORE` makes "persist before send" race-free
+  and survives a crash between write and POST.
+- `agent_events.jsonl` records every step. Centrally sent (outbox): DRIFT_CHECK (every
+  processed event), VALIDATE when any row failed, RETRAIN_REQUESTED/TRAIN/QUALITY_CHECK/
+  PROMOTE/REJECT, ABSTAIN, ERROR, and SUBMIT failures. FETCH/PREDICT/accepted SUBMIT stay
+  local (the prediction itself is the central record).
+- `evidence_id = <event_id|session>-<seq:06d>-<action>` (≤128 chars); `seq` is a persisted
+  counter, so ids stay unique across restarts and retries resend the same envelope (200 +
+  original receipt). Retrain records carry the triggering event's id plus
+  `trigger_evidence_id` of the DRIFT_CHECK that fired.
+- Size: envelopes over 60 KiB drop detail values larger than 2 KiB and point to the full
+  local record (`truncated: true`), keeping the body under the 64 KiB limit.
+- Delivery runs in its own `evidence-sender` thread (woken on each new record), never on
+  the prediction path; transient failures stay pending until `evidence_deadline_utc`;
+  4xx contract/conflict errors are marked `failed`. Every attempt goes to
+  `agent_receipts.jsonl`.
+- Verified on the real CSV through the mock: with nvda-v1 serving, 4 events PREDICTED and
+  the malformed event abstained INVALID_DATA. With nvda-v2 (trained through the mock's
+  replay dates) every event abstained MODEL_UNAVAILABLE because of the leakage guard.
+  This is expected in dev only: the real replay continues after the CSV's last date.
