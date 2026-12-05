@@ -14,14 +14,16 @@ train:
 lint:
 	$(PYTHON) -m ruff check src tests
 
-# Rebuild DVC snapshots v1/v2 + evidence/data_manifest.json from DATASET (raw CSV),
-# then track and push them to the packaged local remote (dvc-storage/).
+# Write data/train.csv for VERSION (v1 = NVDA minus last 250 rows, v2 = all NVDA rows)
+# from DATASET, update evidence/data_manifest.json, then dvc add + push.
+# Commit data/train.csv.dvc, data/.gitignore, dvc-storage/ and the manifest; tag data-$(VERSION).
 DATASET ?= data/nvda.csv
+VERSION ?= v2
 data:
-	$(PYTHON) -m nvda.data.snapshots --source $(DATASET)
-	$(PYTHON) -m dvc add data/snapshots/v1.csv data/snapshots/v2.csv
+	$(PYTHON) -m nvda.data.snapshots --version $(VERSION) --source $(DATASET)
+	$(PYTHON) -m dvc add data/train.csv
 	$(PYTHON) -m dvc push
 
-# Restore the versioned snapshots from dvc-storage/ (no raw CSV needed).
+# Restore data/train.csv for the checked-out commit from the packaged cache (offline).
 data-pull:
-	$(PYTHON) -m dvc pull
+	$(PYTHON) -m dvc checkout

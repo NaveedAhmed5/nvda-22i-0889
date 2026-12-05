@@ -1,4 +1,6 @@
 [core]
     remote = localstore
+[cache]
+    dir = ../dvc-storage
 ['remote "localstore"']
     url = ../dvc-storage

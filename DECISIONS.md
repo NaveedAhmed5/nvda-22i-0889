@@ -238,3 +238,66 @@ at the bottom. Each entry: context → decision → why → alternatives.
   repo config).
 - `dvc init` auto-staged `.dvc/config`, `.dvc/.gitignore`, `.dvcignore`. They were
   unstaged again because the project's Git rules leave staging to the developer.
+
+---
+
+# Phase 1 revision — data versioning and repository policy
+
+## D-017 — Git policy changed: commit and push after each phase
+
+- The developer revoked the earlier no-commit rule (CLAUDE.md and `.claude/settings.json`
+  deleted). The assistant now commits and pushes after each phase to
+  `https://github.com/NaveedAhmed5/nvda-stock-predictor-` (remote `origin`). Roll number
+  `22i-0889` (string, case and leading zeros preserved) in `submission.json`.
+
+## D-018 — NVDA filter confirmed (supersedes the open question in D-004)
+
+- Confirmed by the developer. The development CSV has **505 tickers / 619,040 rows**
+  (NVDA = 1,259 rows, 2013-02-08 → 2018-02-07). `load_csv` filters `Name == "NVDA"` when the
+  `Name` column exists and passes rows through unchanged when it is absent (replay API bars
+  have no `Name`; tests cover both). The raw CSV stays out of Git **and** DVC; its sha256,
+  row count and ticker count are in `evidence/data_manifest.json` (`source`).
+
+## D-019 — One DVC-tracked path that changes over time (supersedes D-016 layout)
+
+- **Before:** two files `data/snapshots/v1.csv` and `v2.csv` in one commit, with both tags
+  on the same commit, so a tag did not identify a data state.
+- **Now:** a single path `data/train.csv`. Commit "data: training snapshot v1" (tag
+  `data-v1`) has `data/train.csv.dvc` pointing at v1; commit "data: training snapshot v2"
+  (tag `data-v2`) points the same path at v2. This is how DVC is meant to version data:
+  `git checkout <tag> && dvc checkout` reproduces each state, and training code reads one
+  fixed path.
+- The old `v1.csv`/`v2.csv` pointers were removed with `dvc remove`. No code depended on
+  them, only the manifest test. The two old cache objects are reused unchanged: `train.csv`
+  v1/v2 are byte-identical to the old v1/v2 files (same md5 `08e71526…`, `42b76342…`).
+- The manifest now has `versions.{v1,v2}` (git tag, md5 = DVC object id, sha256, rows,
+  dates, validation) and `current_version` = what `data/train.csv.dvc` points to *in that
+  commit*. Each data commit also includes the updated manifest (one file beyond
+  `.dvc`/`.gitignore`/`dvc-storage/`), so the evidence at each tag describes that tag.
+  Manifest tests are written to pass at every commit (no version, v1 only, v1+v2).
+- The published tags `data-v1`/`data-v2` (both on `59bd67f`) were deleted locally and on
+  GitHub and recreated on the new data commits. Commit `59bd67f` itself stays in history.
+
+## D-020 — `dvc-storage/` is both the DVC cache and the remote
+
+- **Problem:** a fresh clone has no `.dvc/cache`, so the required
+  `git checkout data-v1 && dvc checkout` would fail with "missing cache" unless `dvc pull`
+  ran first.
+- **Decision:** `cache.dir = ../dvc-storage` (in `.dvc/config`, committed) and remote
+  `localstore` → the same directory. Both use DVC 3's `files/md5/<xx>/<rest>` layout, so
+  the Git-committed objects are directly usable as cache: `dvc checkout` works right after
+  clone, offline, with no credentials. `dvc push` remains valid (objects already present).
+- **Pitfall hit:** `dvc config cache.dir ../dvc-storage` resolves the argument relative to
+  the *current directory* and stored `../../dvc-storage` (outside the repo). Fixed by
+  passing `dvc-storage` from the repo root, verified with `dvc cache dir`.
+- **Risk:** `dvc gc` would delete objects from the committed storage. Do not run `dvc gc`
+  without `--all-commits`.
+
+## D-021 — `.gitattributes`: `* text=auto`, LF only where it matters
+
+- As requested: `* text=auto` (normalised to LF in the repo, native endings on checkout)
+  and `*.sh text eol=lf`. Added `Makefile`, `Dockerfile`, `docker/**` as `eol=lf`: a CRLF
+  Makefile checked out on Windows and copied into a Linux image breaks recipes (`\r` in
+  commands). Kept `*.csv -text` and `dvc-storage/** -text` (content-addressed bytes).
+- The later Dockerfile must install `make` so `make test` / `make train` run inside the
+  container (PLAN phase 7).

@@ -24,8 +24,8 @@ Replay mode: set `DATA_MODE=replay` plus the instructor-supplied `MARKET_API_URL
 make test    # pytest
 make train   # training entry point (phase 2; currently a stub that exits 2)
 make lint    # ruff
-make data-pull  # restore DVC data snapshots from the packaged cache
-make data       # rebuild snapshots from data/nvda.csv, dvc add + push
+make data-pull  # dvc checkout data/train.csv from the packaged cache
+make data VERSION=v2  # rebuild data/train.csv from data/nvda.csv, dvc add + push
 ```
 
 No `make` on Windows? Run the same commands inside a container:
@@ -33,29 +33,35 @@ No `make` on Windows? Run the same commands inside a container:
 
 ## Data and versioning (DVC)
 
-The raw development CSV (`data/nvda.csv`, multi-ticker, 29.6 MB) is **not** in Git.
-The training snapshots derived from it are versioned with DVC:
+The raw development CSV (`data/nvda.csv`: 505 tickers, 619,040 rows, 29.6 MB) is **not**
+in Git or DVC; its sha256 is recorded in the manifest. The loader keeps only `Name == NVDA`
+rows when a `Name` column exists and passes data through unchanged when it does not
+(replay API bars).
 
-| Version | File | Rows | Dates | Git tag |
+The training data is **one DVC-tracked path, `data/train.csv`, that changes over time**.
+Each version is a Git commit + tag:
+
+| Version | Git tag | Rows | Dates | DVC md5 |
 |---|---|---|---|---|
-| v1 (initial) | `data/snapshots/v1.csv` | 1,009 | 2013-02-08 → 2017-02-09 | `data-v1` |
-| v2 (changed) | `data/snapshots/v2.csv` | 1,259 | 2013-02-08 → 2018-02-07 | `data-v2` |
+| v1 (initial) | `data-v1` | 1,009 | 2013-02-08 → 2017-02-09 | `08e71526e36b29eb59ae7a9720831579` |
+| v2 (changed) | `data-v2` | 1,259 | 2013-02-08 → 2018-02-07 | `42b763422347afac23e5491c4f9b03a7` |
 
-v1 = NVDA rows excluding the last 250, v2 = all NVDA rows. Hashes, row counts and
-validation results are in [evidence/data_manifest.json](evidence/data_manifest.json).
+v1 = NVDA rows except the last 250, v2 = all NVDA rows. sha256, row counts and validation
+results per version: [evidence/data_manifest.json](evidence/data_manifest.json).
 
-**Packaged cache:** the DVC remote `localstore` is the directory `dvc-storage/`, which
-**is committed to Git** (two small content-addressed files, ~100 KB). A fresh clone needs
-no credentials or network to get the data:
+**Packaged cache, no network needed:** `dvc-storage/` is committed to Git and is both the
+DVC cache (`cache.dir`) and the default remote `localstore`. In a fresh clone:
 
 ```bash
 pip install dvc
-dvc pull            # or: make data-pull  -> restores data/snapshots/v1.csv, v2.csv
-dvc status -c       # "Cache and remote 'localstore' are in sync."
+git checkout data-v1 && dvc checkout   # data/train.csv = v1
+git checkout data-v2 && dvc checkout   # data/train.csv = v2
+# on main: dvc checkout  (or: make data-pull)
 ```
 
-Rebuild from the raw CSV (deterministic: same bytes, same md5): `make data`
-(`python -m nvda.data.snapshots`, then `dvc add` + `dvc push`).
+Verified offline in a fresh clone: [evidence/dvc_repro.md](evidence/dvc_repro.md).
+Rebuild a version from the raw CSV (deterministic, same md5):
+`make data VERSION=v1` (`python -m nvda.data.snapshots --version v1`, `dvc add`, `dvc push`).
 
 Data layer ([src/nvda/data/](src/nvda/data/)): `loader` (CSV / API bars → DataFrame),
 `validation` (per-row rules, invalid rows excluded and reported, never repaired),

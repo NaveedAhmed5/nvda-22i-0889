@@ -1,6 +1,12 @@
-# Normalize to LF in the repo: Makefile recipes, shell scripts and Linux containers need LF.
-* text=auto eol=lf
+# Normalise text files to LF in the repository; native line endings in checkouts.
+* text=auto
+# Anything executed inside Linux containers must keep LF even in a Windows checkout.
+*.sh text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
+docker/** text eol=lf
+# Data and binaries: never converted.
 *.csv -text
 *.png binary
-# DVC cache objects are content-addressed (md5): Git must never rewrite their bytes.
+# DVC objects are content-addressed (md5): Git must never rewrite their bytes.
 dvc-storage/** -text

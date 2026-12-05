@@ -120,3 +120,10 @@ _(append dated entries here as the plan changes)_
 - DVC with a Git-committed local remote `dvc-storage/` (packaged cache); v1 = 1,009 rows,
   v2 = 1,259 rows; `evidence/data_manifest.json`. Added `make data` / `make data-pull`.
 - Agent (phase 5) must abstain `INVALID_DATA` when `canonical_sha256` returns `None` (D-012).
+
+### 2026-12-05 — phase 1 revision
+- DVC re-done as one tracked path `data/train.csv` (tags `data-v1`, `data-v2`);
+  `dvc-storage/` is the committed cache + remote, so `git checkout <tag> && dvc checkout`
+  works offline (DECISIONS D-019, D-020).
+- Assistant commits and pushes after each phase (D-017). Registry: **GHCR** (phase 8).
+- Phase 7 Dockerfile must install `make` (D-021).
