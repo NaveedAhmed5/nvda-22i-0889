@@ -1,5 +1,9 @@
 # NVDA Market Intelligence — next-session direction service
 
+[![ci](https://github.com/NaveedAhmed5/nvda-22i-0889/actions/workflows/ci.yml/badge.svg)](https://github.com/NaveedAhmed5/nvda-22i-0889/actions/workflows/ci.yml)
+
+Image: `ghcr.io/naveedahmed5/nvda-22i-0889` (tags: commit SHA, `latest`, `v*`).
+
 Self-operating ML service that estimates `P(close[t+1] > close[t])` for NVDA after each
 completed trading session, submits one prediction (or justified abstention) per
 instructor event, monitors drift and retrains/promotes models under a frozen policy.

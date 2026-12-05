@@ -587,3 +587,12 @@ at the bottom. Each entry: context → decision → why → alternatives.
   and md5-verified, so Railway's Git-only build context has it and no `dvc pull` runs.
 - First boot with no model trains from `DATASET_PATH` or else the baked-in snapshot.
 - Only one replay instance at a time (duplicate agents would race on the same events).
+
+## D-037 — CI (`.github/workflows/ci.yml`)
+
+- Every push and every PR runs `dvc pull` (from the committed `dvc-storage/`), then `make test`, then `docker build`.
+- Only pushes to `main` and `v*` tags publish `ghcr.io/<owner>/nvda-22i-0889` (lowercased) with the tags SHA,
+  `latest`, and the version tag. The login uses `GITHUB_TOKEN` with `packages: write`, so the repository holds no
+  registry secrets.
+- Docker fix: the image build now strips CR when it reads the md5 from `train.csv.dvc`, because a Windows
+  checkout has CRLF line endings.
