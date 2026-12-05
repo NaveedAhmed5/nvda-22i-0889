@@ -21,6 +21,22 @@
     "cache_dir": "dvc-storage",
     "packaged_in_git": true
   },
-  "current_version": null,
-  "versions": {}
+  "current_version": "v1",
+  "versions": {
+    "v1": {
+      "git_tag": "data-v1",
+      "description": "initial: NVDA rows except the last 250",
+      "excluded_last_rows": 250,
+      "rows": 1009,
+      "first_date": "2013-02-08",
+      "last_date": "2017-02-09",
+      "md5": "08e71526e36b29eb59ae7a9720831579",
+      "sha256": "179ad05412fe50c1504887eb727fbe2b7efacc13dafc0e6c5cce051a3de6efd6",
+      "validation": {
+        "n_valid": 1009,
+        "n_invalid": 0,
+        "reason_counts": {}
+      }
+    }
+  }
 }
