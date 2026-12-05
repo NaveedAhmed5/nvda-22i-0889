@@ -1,6 +1,6 @@
 {
   "roll_no": "22i-0889",
-  "repo_url": "https://github.com/NaveedAhmed5/nvda-stock-predictor-",
+  "repo_url": "https://github.com/NaveedAhmed5/nvda-22i-0889",
   "plan_path": "PLAN.md",
   "compose_path": "compose.yaml",
   "test_command": "make test",

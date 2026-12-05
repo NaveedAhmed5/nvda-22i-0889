@@ -529,3 +529,10 @@ at the bottom. Each entry: context → decision → why → alternatives.
   the malformed event abstained INVALID_DATA. With nvda-v2 (trained through the mock's
   replay dates) every event abstained MODEL_UNAVAILABLE because of the leakage guard.
   This is expected in dev only: the real replay continues after the CSV's last date.
+
+## D-033 — Repository renamed to `nvda-22i-0889`
+
+- The GitHub repository was renamed from `nvda-stock-predictor-` to `nvda-22i-0889` to
+  match the required `nvda-<ROLL_NO>` name (SPEC "Submission"). `origin` and
+  `submission.json` `repo_url` now point to `https://github.com/NaveedAhmed5/nvda-22i-0889`.
+  The old URL in D-017 is kept as history.
