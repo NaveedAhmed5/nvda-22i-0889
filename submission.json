@@ -7,7 +7,7 @@
   "train_command": "make train",
   "evidence_path": "evidence/",
   "prompt_log_path": "prompts.jsonl",
-  "model_manifest_path": "evidence/model_manifest.json",
+  "model_manifest_path": "models/manifest.json",
   "ci_workflow_path": ".github/workflows/ci.yml",
   "challenge_path": "challenge.md"
 }

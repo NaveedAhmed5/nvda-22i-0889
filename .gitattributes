@@ -10,3 +10,4 @@ docker/** text eol=lf
 *.png binary
 # DVC objects are content-addressed (md5): Git must never rewrite their bytes.
 dvc-storage/** -text
+*.joblib binary

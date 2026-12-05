@@ -301,3 +301,68 @@ at the bottom. Each entry: context → decision → why → alternatives.
   commands). Kept `*.csv -text` and `dvc-storage/** -text` (content-addressed bytes).
 - The later Dockerfile must install `make` so `make test` / `make train` run inside the
   container (PLAN phase 7).
+
+---
+
+# Phase 2 — ML (time-boxed: minimum that meets SPEC)
+
+## D-022 — Model: one candidate, shrunk toward the scoring baseline
+
+- **Candidate:** `StandardScaler → LogisticRegression(C=0.05)` (strong L2; L2 is
+  sklearn's default, so `penalty` is not passed, since sklearn 1.8 deprecates it).
+  HistGradientBoosting was dropped to meet the time box; the selection code
+  (`evaluate.select`, lowest mean walk-forward Brier) already accepts several candidates.
+- **Shrinkage:** `p = clip(w·p_model + (1−w)·p_base, 0.02, 0.98)`, where `p_base` is the
+  SPEC baseline (UP fraction of the last ≤60 matured labels, clipped [0.05, 0.95]).
+  `w ∈ {0, 0.1, …, 1}` minimises Brier on the chronological last 20% (≥60 rows) of the
+  training window, and ties go to the smaller `w`. Then the model is refit on all rows.
+- **Why:** grading is `2 × clamp(1 − Brier_model / Brier_baseline, 0, 1)`. Daily direction
+  is close to a coin flip, so an overconfident model easily loses to the baseline; a
+  calibrated blend can only move away from the baseline when validation says it helps.
+  The clip [0.02, 0.98] caps the loss on a confident miss (`policy.SERVING`).
+- **Observed:** walk-forward mean Brier skill vs baseline is +0.41% (nvda-v1, data-v1) and
+  +0.76% (nvda-v2, data-v2). Accuracy is ~0.55, balanced accuracy ~0.50: the model mostly
+  tracks the base rate, as intended. No claim of a strong signal is made.
+
+## D-023 — Features (past-only, scale-free)
+
+- Log returns at lags 1–5; rolling 5/10/20 mean and volatility of log returns;
+  `(high−low)/close`; 20-day z-score of `log1p(volume)` (zero volume allowed);
+  `close / MA10 − 1`, `close / MA20 − 1`. Only trailing windows; the first 20 rows (warm-up)
+  are dropped. Test: multiplying every row after t by 3 (volume ×7) leaves features ≤ t
+  unchanged.
+- Scale-free on purpose: the dev CSV and the replay basis may differ in price level.
+
+## D-024 — Labels, cutoffs and evaluation
+
+- Training rows = rows with a matured label (`label_date ≤ as_of`); the last visible row
+  never qualifies. `trained_through` = max `label_date` (latest close used by any label),
+  asserted `≤ as_of`. At most `RETRAIN.max_train_samples` (1500) most recent rows.
+- Causal baseline per row t uses labels of rows < t only (label t−1 matures at close t).
+- **Walk-forward:** first 50% of rows is the initial window, then 3 consecutive test blocks.
+  Each fold trains on everything before its block (w chosen inside that window), no
+  shuffling. Metrics per fold and mean: Brier, baseline Brier, Brier skill, log loss,
+  accuracy, balanced accuracy (only when both classes are present).
+- `data_sha256` in the model manifest = canonical SPEC hash of the validated training bars;
+  `data_file_sha256` / `data_md5` identify the file, and `dvc_tag` is found by matching the
+  md5 against `evidence/data_manifest.json`.
+
+## D-025 — Registry, artifacts, MLflow
+
+- `models/<version>.joblib` (immutable, `nvda-v1`, `nvda-v2`, …), `models/manifest.json`
+  (all versions: path, sha256, trained_through, data hashes, DVC tag, MLflow run id,
+  metrics, folds) and `models/current.json` (pointer + previous). The training reference
+  feature window (last 250 rows) is stored inside the artifact for drift checks.
+- `Registry.load()` verifies the sha256 and unpickles; if `current` is missing, corrupt or
+  unknown, it falls back to the newest **older** valid version (never to a newer,
+  unpromoted candidate). If none is valid it raises `ModelUnavailable` (→
+  `MODEL_UNAVAILABLE` abstention later).
+- `models/` is committed (two ~38 KB artifacts) so the deployed model and its fallback ship
+  with the repo; `submission.json.model_manifest_path = models/manifest.json`.
+- **MLflow:** 3.17 refuses the plain `./mlruns` file store (maintenance mode). The default is
+  `sqlite:///mlruns/mlflow.db` with artifacts in `./mlruns/artifacts`, still all under
+  `./mlruns` (gitignored); `MLFLOW_TRACKING_URI` overrides it (compose: the mlflow
+  service). Runs log params, cv metrics, DVC tag/data hashes, model version/sha256 tags,
+  the joblib artifact and the manifest entry. Two real runs (data-v1 → nvda-v1, data-v2 →
+  nvda-v2) are exported to `evidence/mlflow_runs.json` (`python -m nvda.ml.mlflow_export`).
+- Training auto-promotes for now; the quality gate (promote/reject) is the lifecycle phase.

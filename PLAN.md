@@ -127,3 +127,7 @@ _(append dated entries here as the plan changes)_
   works offline (DECISIONS D-019, D-020).
 - Assistant commits and pushes after each phase (D-017). Registry: **GHCR** (phase 8).
 - Phase 7 Dockerfile must install `make` (D-021).
+
+### 2026-12-05 — phase 2 (ML) complete, time-boxed
+- LogisticRegression only (HistGradientBoosting dropped), 3 walk-forward folds,
+  baseline shrinkage. MLflow sqlite under ./mlruns. models/ registry with sha256 fallback.
