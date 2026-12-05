@@ -596,3 +596,16 @@ at the bottom. Each entry: context → decision → why → alternatives.
   registry secrets.
 - Docker fix: the image build now strips CR when it reads the md5 from `train.csv.dvc`, because a Windows
   checkout has CRLF line endings.
+
+## Final decisions (summary)
+
+- **Data drift:** PSI of log-return, |log-return| and log-volume, last 30 valid sessions
+  vs the model's 250-bar reference window, 5 quantile bins, **threshold 0.5**. Simulation
+  (1,000 i.i.d. draws): 0.25 → 33% false alarms; **0.5 → 4.9% false alarms, 85% detection of
+  a 2× volatility shift** in one window (D-026).
+- **Performance drift:** last 20 matured predictions, Brier(model) − Brier(baseline) > 0.03;
+  < 15 → insufficient. Actionable = newly detected or ≥ 5 events since last trigger (D-027).
+- **Quality gate (`policy.QUALITY_GATE`):** ≥ 250 training + 60 holdout matured rows (else
+  BLOCKED, retried); holdout ≥ 40 rows; probabilities finite in [0,1];
+  Brier(candidate) ≤ Brier(baseline); Brier(candidate) ≤ Brier(incumbent) + 0.005.
+  Pass → PROMOTE + hot reload; fail → REJECT, incumbent keeps serving (D-028).

@@ -194,6 +194,23 @@ evidence/   exported traces, receipts, manifests
 
 ## Limitations
 
-_(to be completed)_ Research signal only: daily direction of a single stock is close to a
-coin flip; no guarantee of returns, not investment advice, no trade execution.
-Uncertainty, data availability and drift limitations will be documented here.
+- **Not investment advice; no guarantee of returns.** This is a research signal for one
+  stock's next-session direction. It does not execute trades.
+- **Uncertainty:** daily NVDA direction is close to a coin flip. Probabilities are shrunk
+  toward the base rate. Evaluation scores calibration (Brier), and a better Brier score
+  does not mean the model makes money.
+- **Data availability:** replay sees at most `BARS_LIMIT` bars, and the instructor feed may
+  serve malformed rows. When the target row is invalid, the agent abstains
+  (`INVALID_DATA`). The dev CSV ends on 2018-02-07, and the mock replays dates that fall
+  inside `nvda-v2`'s training window, so the leakage guard makes the dev demo abstain.
+- **Drift:** PSI over 30 sessions has a high sampling error. Threshold 0.5 gives about 5%
+  false alarms; real volume trends still trigger often, and cooldown plus the quality gate
+  limit the effect. Performance drift needs ≥ 15 matured labels before it gives a verdict.
+- **Monitoring:** alerts reach Slack only if `SLACK_WEBHOOK_URL` is set at runtime. The
+  full compose stack check (`evidence/compose_check.md`) was not recorded within the time
+  box. The app container itself was verified: endpoints on `$PORT`, model reload after a
+  restart, and `make test` inside the image.
+- The GitHub repository was renamed from `nvda-stock-predictor-` to `nvda-22i-0889` to
+  match the required `nvda-<ROLL_NO>` name (SPEC "Submission"). `origin` and
+  `submission.json` `repo_url` now point to `https://github.com/NaveedAhmed5/nvda-22i-0889`.
+  The old URL in D-017 is kept as history.
